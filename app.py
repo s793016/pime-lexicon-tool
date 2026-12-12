@@ -13,12 +13,15 @@ import lexicon_core as lc
 import rime_sync
 from rime_sync import SyncError
 
-WORDS_DIR = os.path.join(HERE, "words")
+# 隨 PIME 一起安裝時放在 input_methods\rime\lexicon-tool：安裝資料夾不能寫入，自己的詞表改放使用者資料夾
+BUNDLED = os.path.isfile(os.path.join(HERE, "..", "librime.py")) and os.path.isdir(os.path.join(HERE, "..", "data"))
+BUNDLED_WORDS = os.path.join(HERE, "words")
 DATA_DIR = os.environ.get("LEXICON_DATA_DIR") or os.path.join(os.environ.get("APPDATA", HERE), "PIME", "lexicon-tool")
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 EXPORT_DIR = os.path.join(DATA_DIR, "exports")
 WORK_DIR = os.path.join(DATA_DIR, "work")
-for d in (BACKUP_DIR, EXPORT_DIR, WORK_DIR):
+WORDS_DIR = os.path.join(DATA_DIR, "words") if BUNDLED else BUNDLED_WORDS
+for d in (BACKUP_DIR, EXPORT_DIR, WORK_DIR, WORDS_DIR):
     os.makedirs(d, exist_ok=True)
 
 LOCK = threading.Lock()   # 一次只做一件寫入
@@ -26,7 +29,8 @@ LOCK = threading.Lock()   # 一次只做一件寫入
 
 def dirs():
     return (os.environ.get("LEXICON_USER_DIR") or lc.default_user_dir(),
-            os.environ.get("LEXICON_SHARED_DIR") or lc.default_shared_dir())
+            os.environ.get("LEXICON_SHARED_DIR")
+            or (os.path.normpath(os.path.join(HERE, "..", "data")) if BUNDLED else lc.default_shared_dir()))
 
 
 def stamp():
@@ -88,11 +92,13 @@ def read_rows(path):
 
 def wordlists():
     out = []
-    for fn in sorted(os.listdir(WORDS_DIR)) if os.path.isdir(WORDS_DIR) else []:
-        if fn.lower().endswith(".txt"):
-            p = os.path.join(WORDS_DIR, fn)
-            n = sum(1 for l in open(p, encoding="utf-8-sig") if l.strip() and not l.startswith("#"))
-            out.append({"name": fn[:-4], "path": p, "count": n})
+    for folder in dict.fromkeys((WORDS_DIR, BUNDLED_WORDS)):
+        for fn in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if fn.lower().endswith(".txt"):
+                p = os.path.join(folder, fn)
+                with open(p, encoding="utf-8-sig") as f:
+                    n = sum(1 for l in f if l.strip() and not l.startswith("#"))
+                out.append({"name": fn[:-4], "path": p, "count": n})
     return out
 
 
@@ -313,10 +319,24 @@ def _menu_block(base_text):
     return out
 
 
+def _menu_builtin():
+    """PIME 內附這個工具，而且目前生效的選單裡有內建項目。使用者自訂的 menu 會整個蓋掉內附選單，要看自訂的那份。"""
+    custom, base = _menu_files()
+    if not BUNDLED or not os.path.isfile(base):
+        return False
+    text = _read(custom) if os.path.isfile(custom) else ""
+    if MENU_BEGIN in text:
+        return False
+    if not re.search(r"^  menu:", text, re.M):
+        text = _read(base)
+    return bool(re.search(r"""^[^#\n]*\bcommand:\s*["']?lexicon_tool\b""", text, re.M))
+
+
 def api_menu_status(a):
     custom, _ = _menu_files()
-    has = os.path.isfile(custom) and MENU_BEGIN in _read(custom)
-    return {"installed": has, "custom": custom, "shortcut": SHORTCUT, "shortcut_ok": os.path.isfile(SHORTCUT)}
+    builtin = _menu_builtin()
+    has = builtin or (os.path.isfile(custom) and MENU_BEGIN in _read(custom))
+    return {"installed": has, "builtin": builtin, "custom": custom, "shortcut": SHORTCUT, "shortcut_ok": os.path.isfile(SHORTCUT)}
 
 
 def _make_shortcut():
@@ -332,9 +352,15 @@ def _make_shortcut():
 
 def api_menu_install(a):
     with LOCK:
+        if _menu_builtin():
+            raise RuntimeError("選單裡已經內建「詞庫工具」，不用再加")
         custom, base = _menu_files()
-        _make_shortcut()
-        item = ["    " + MENU_BEGIN, '    - text: "詞庫工具(&T)"', "      uri: '%s'" % SHORTCUT.replace("'", "''"), "    " + MENU_END]
+        if BUNDLED:     # PIME 內附的版本自己會開，不用捷徑
+            target = 'command: "lexicon_tool"'
+        else:
+            _make_shortcut()
+            target = "uri: '%s'" % SHORTCUT.replace("'", "''")
+        item = ["    " + MENU_BEGIN, '    - text: "詞庫工具(&T)"', "      " + target, "    " + MENU_END]
         text = _read(custom) if os.path.isfile(custom) else ""
         if MENU_BEGIN in text:
             text = _strip_menu(text)
@@ -368,7 +394,7 @@ def api_menu_install(a):
             end -= 1
         body = lines[mi + 1:end]
         ind = next((len(l) - len(l.lstrip()) for l in body if l.lstrip().startswith("- ")), 4)
-        item = [" " * ind + x.lstrip() if not x.lstrip().startswith("uri") else " " * (ind + 2) + x.lstrip() for x in item]
+        item = [" " * ind + x.lstrip() if x.lstrip() != target else " " * (ind + 2) + x.lstrip() for x in item]
         # 放在最後一個分隔線（- text: ""）前面；沒有就放最後
         seps = [mi + 1 + i for i, l in enumerate(body) if re.match(r'^\s*- text: ""\s*$', l) and len(l) - len(l.lstrip()) == ind]
         at = seps[-1] if len(seps) >= 2 else end

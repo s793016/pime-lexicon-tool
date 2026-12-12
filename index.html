@@ -242,7 +242,8 @@ async function restore(r) {
 }
 async function loadMenu() {
   try { const m = await api('menu_status');
-        document.getElementById('menuState').textContent = m.installed ? '已經加在選單裡' : '還沒加到選單';
+        for (const b of ['menuAdd', 'menuDel']) document.getElementById(b).style.display = m.builtin ? 'none' : '';
+        document.getElementById('menuState').textContent = m.builtin ? '已經內建在選單裡，不用設定' : m.installed ? '已經加在選單裡' : '還沒加到選單';
         document.getElementById('menuAdd').textContent = m.installed ? '重新加入（工具搬家後用）' : '加到選單'; }
   catch (e) { document.getElementById('menuState').textContent = e.message; }
 }

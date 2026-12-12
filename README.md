@@ -100,3 +100,11 @@ UTF-8 文字檔，每行一個詞，格式是 `詞<Tab>分數`。分數可以省
 
 - 工具程式和 `words\範例詞表.txt` 都是自己寫的，採 [MIT 授權](LICENSE)。
 - 這裡只附範例詞表。自己加詞庫時請留意來源的授權：很多輸入法的詞庫和詞頻只能自用，不能再散佈。`.gitignore` 預設不收 `words\` 裡其他的檔。
+
+## 隨 PIME 一起安裝（給自己打包 PIME 的人）
+
+把本工具放到 `python\input_methods\rime\lexicon-tool\`（和 `librime.py` 同層的子資料夾），工具會自動認出來：
+
+- 方案資料改讀旁邊的 `data\`，不管 PIME 裝在哪裡。
+- 自己的詞表改放 `%APPDATA%\PIME\lexicon-tool\words\`，因為安裝資料夾不能寫入。
+- 如果 PIME 的選單已經內建 `command: "lexicon_tool"`，網頁上不會再顯示「加到選單」。這個指令官方 PIME 沒有，要自己在 `librime.py`、`rime_ime.py` 加。
