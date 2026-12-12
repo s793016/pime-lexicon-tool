@@ -38,7 +38,14 @@ def stamp():
 
 
 def sync():
-    return rime_sync.RimeSync(dirs()[0], DATA_DIR, log=log)
+    user, shared = dirs()
+    s = rime_sync.RimeSync(user, DATA_DIR, log=log)
+    s.recover()             # 先還原上次沒做完的，才看得到使用者自己的設定
+    bad = rime_sync.check_sync_path(user, shared)
+    if bad:
+        raise SyncError("%s，要先處理才能繼續：\n%s\n\n%s\n%s" % (
+            bad["title"], bad["path"], bad["reason"], "\n".join("%d. %s" % (i + 1, t) for i, t in enumerate(bad["todo"]))))
+    return s
 
 
 SNAP = {}   # 這次開啟期間讀過的造詞紀錄 {userdb: {(詞, 碼): 次數}}，給預覽查慣用碼用，免得每次預覽都同步
@@ -102,7 +109,7 @@ def wordlists():
     return out
 
 
-def _encoder(schema):
+def _encoder(schema, by_rule=True):
     user, shared = dirs()
     info = lc.analyze_schema(schema, user, shared)
     if not info.get("ok"):
@@ -116,11 +123,11 @@ def _encoder(schema):
             pref = lc.preferred_codes([k + (n,) for k, n in live(snap).items()])
         except SyncError as e:
             log("讀不到造詞紀錄，查碼不參考慣用碼：%s" % e)
-    return info, lc.Encoder(info, user, shared, prefer=pref)
+    return info, lc.Encoder(info, user, shared, prefer=pref, by_rule=by_rule)
 
 
 def api_build(a):
-    info, enc = _encoder(a["schema"])
+    info, enc = _encoder(a["schema"], a.get("by_rule", True) is not False)
     words = lc.read_wordlist(a["wordlist"])
     out = os.path.join(WORK_DIR, "import-%s-%s.txt" % (info["userdb"], stamp()))
     st = lc.build_import(words, enc, out, cap=int(a.get("cap") or 0) or None, skip_guess=bool(a.get("skip_guess")))
@@ -150,7 +157,7 @@ def api_status(a):
     except Exception:
         pass
     return {"running": rime_sync.pime_running(), "rime_version": version, "user_dir": user, "shared_dir": shared,
-            "data_dir": DATA_DIR, "current": current}
+            "data_dir": DATA_DIR, "current": current, "sync_bad": rime_sync.check_sync_path(user, shared)}
 
 
 def api_schemas(a):
@@ -563,7 +570,7 @@ async def main_async():
     print("Rime 詞庫工具：", url, flush=True) if sys.stdout else None
     log("啟動 %s（pid %d）" % (url, os.getpid()))
     try:
-        sync().recover()        # 上次做到一半當掉的話，先把使用者的同步設定還原
+        rime_sync.RimeSync(dirs()[0], DATA_DIR, log=log).recover()        # 上次做到一半當掉的話，先把使用者的同步設定還原
     except Exception:
         log("補還原失敗：" + traceback.format_exc())
     page = _launch_page(url)

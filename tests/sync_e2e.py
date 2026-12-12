@@ -144,6 +144,16 @@ def scenario(name, sync_dir, encoding="utf-8", typing=True):
     try:
         st = L.api("status")
         check("工具連得到 PIME", st["running"], "librime %s" % st["rime_version"])
+        _, fixed = rime_sync.pime_fixed(L.env["LEXICON_SHARED_DIR"])
+        check("同步路徑檢查", bool(st["sync_bad"]) == (not fixed and bool(L.own) and not L.own.isascii()), "PIME %s修正 #1068" % ("已" if fixed else "還沒"))
+        if st["sync_bad"]:
+            check("印出完整路徑", st["sync_bad"]["path"] == L.own, st["sync_bad"]["path"])
+            try:
+                L.api("export", schema=CJ)
+                check("處理好之前不動造詞紀錄", False)
+            except RuntimeError as e:
+                check("處理好之前不動造詞紀錄", L.own in str(e) and L.yaml_restored() and L.clean())
+            return L, None
         names = {s["id"]: s["name"] for s in L.api("schemas")}
         W = odd_word(L)
         wl = os.path.join(L.base, "詞表.txt")
@@ -171,6 +181,14 @@ def scenario(name, sync_dir, encoding="utf-8", typing=True):
             T5 = Typist(names["cangjie5"])
             c5 = next(x[1] for x in L.api("preview", schema="cangjie5", wordlist=wl)["sample"] if x[0] == W)
             check("倉頡五代打得出來", W in T5.look(c5), c5)
+            # 不照編碼規則：每個字的完整碼接起來
+            f5 = next(x[1] for x in L.api("preview", schema="cangjie5", wordlist=wl, by_rule=False)["sample"] if x[0] == W)
+            before = T5.look(f5)
+            L.api("import_words", schema="cangjie5", wordlist=wl, cap=10, by_rule=False)
+            T5.look("a")
+            T5.c.call("onCommand", id=T5.schemas[names["cangjie5"]], type=0)
+            check("倉頡五代用字碼打得出來", f5 != c5 and W not in before[:1] and T5.look(f5)[:1] == [W], f5)
+            check("縮碼不受影響", W in T5.look(c5), c5)
             T5.c.close()
             T.look("a")     # 同步會讓所有視窗的工作階段重開，先打一個字讓它重建，再切回來
             T.c.call("onCommand", id=T.schemas[names[CJ]], type=0)

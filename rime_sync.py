@@ -197,6 +197,85 @@ def _set_sync_dir(yaml_path, line):
     raise SyncError("改不了 %s（被其他程式鎖住）" % yaml_path)
 
 
+# ---------- EasyIME/PIME#1068：同步資料夾的路徑含中文時，PIME 的中州韻會打不出字 ----------
+ISSUE_1068 = "https://github.com/EasyIME/PIME/issues/1068"
+
+
+def sync_dir_of(user_dir):
+    """Rime 實際使用的同步資料夾：(完整路徑, 是不是使用者自己設定的)。沒設定時是使用者資料夾底下的 sync。"""
+    try:
+        with open(os.path.join(user_dir, "installation.yaml"), "rb") as f:
+            _, line = _split_sync_dir(f.read())
+    except OSError:
+        line = None
+    v = line[len(b"sync_dir:"):].strip() if line else b""
+    if not v:
+        return os.path.join(user_dir, "sync"), False
+    try:
+        s = v.decode("utf-8")
+    except UnicodeDecodeError:
+        s = v.decode("mbcs", "replace")         # 舊版 librime 存成系統字碼頁（Big5）
+    if s[0] in "'\"":
+        q, s = s[0], s[1:].split(s[0])[0] if s[0] == "'" else s[1:].rsplit('"', 1)[0]
+        if q == '"':
+            s = s.replace("\\\\", "\\")
+    else:
+        s = s.split(" #")[0].strip()
+    return os.path.normpath(s), True
+
+
+def pime_fixed(shared_dir):
+    """安裝的 PIME 修正了沒：看 librime.py 裡還有沒有用 ENC 解碼 get_sync_dir() 的寫法。讀不到檔案時回傳 None。"""
+    p = os.path.normpath(os.path.join(shared_dir, "..", "librime.py"))
+    try:
+        with open(p, encoding="utf-8", errors="replace") as f:
+            return p, not re.search(r"get_sync_dir\(\)\s*\.\s*decode\(\s*(ENC\b|\)|[\"']utf-?8)", f.read(), re.I)
+    except OSError:
+        return p, None
+
+
+def _old_rime(yaml, librime_py):
+    """librime 1.10 以前把路徑當系統字碼頁讀，PIME 卻傳 UTF-8。沒有版本紀錄（Rime 根本沒啟動成功）也算。"""
+    try:
+        with open(yaml, "rb") as f:
+            m = re.search(rb"^rime_version:\s*['\"]?(\d+)\.(\d+)", f.read(), re.M)
+        if m and (int(m.group(1)), int(m.group(2))) >= (1, 10):
+            return False
+    except OSError:
+        pass
+    try:
+        with open(librime_py, encoding="utf-8", errors="replace") as f:
+            return "userdir.encode(ENC)" in f.read()
+    except OSError:
+        return False
+
+
+def check_sync_path(user_dir, shared_dir):
+    """沒事回傳 None；會碰到 #1068 時回傳說明（完整路徑、原因、怎麼處理）。"""
+    py, fixed = pime_fixed(shared_dir)
+    yaml = os.path.join(user_dir, "installation.yaml")
+    if not user_dir.isascii() and _old_rime(yaml, py):
+        return {"path": user_dir, "custom": False, "yaml": yaml, "librime_py": py, "issue": "",
+                "title": "使用者資料夾的路徑含有中文",
+                "reason": "PIME 內附的舊版 Rime（1.2.9）讀不到中文路徑的使用者資料夾，中州韻完全不能用。這個位置跟著 Windows 使用者名稱走，搬移同步資料夾沒有用。",
+                "todo": ["改用英文名稱的 Windows 帳號安裝和使用 PIME，或等 PIME 換上新版 Rime。"]}
+    if fixed:
+        return None
+    path, custom = sync_dir_of(user_dir)
+    if path.isascii():
+        return None
+    if custom:
+        todo = ["把這個資料夾搬到純英文的路徑，例如 D:\\RimeSync（連上層資料夾的名稱都不能有中文）。",
+                "用記事本開啟 %s，把 sync_dir 那一行改成：sync_dir: 'D:\\RimeSync'" % yaml]
+    else:
+        todo = ["這是 Rime 預設的位置，路徑裡有中文（通常是 Windows 使用者名稱），沒辦法直接搬走，要另外指定一個。先建立純英文路徑的資料夾，例如 D:\\RimeSync。",
+                "用記事本開啟 %s，在最後加一行：sync_dir: 'D:\\RimeSync'" % yaml]
+    return {"path": path, "custom": custom, "yaml": yaml, "librime_py": py, "issue": ISSUE_1068,
+            "title": "同步資料夾的路徑含有中文",
+            "reason": "安裝的 PIME 還沒有修正一個問題：同步資料夾的路徑含有中文時，中州韻會打不出字，就算沒用過「同步」也一樣。",
+            "todo": todo + ["重新啟動 PIME（登出再登入 Windows），切到中州韻輸入法打一個字。", "重新執行詞庫工具。"]}
+
+
 def _closed_by_writer(path):
     """用不共享的方式開得起來，代表 Rime 已經寫完關檔。"""
     import _winapi

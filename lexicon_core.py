@@ -100,7 +100,12 @@ def analyze_schema(sid, user_dir, shared_dir):
             rules = ((hdr or {}).get("encoder") or {}).get("rules")
             if rules and t["enable_encoder"]:
                 info.update(ok=True, mode="encoder", dictionary=t["dictionary"], userdb=t["user_dict"],
-                            desc="照詞典造詞規則壓碼（table_translator）")
+                            desc="詞典有指定編碼規則（table_translator）", has_rules=True, fullcode=True)
+                sp = cfg.get("speller") or {}
+                # 碼長有上限或會自動上屏的方案，字碼還沒打完就被送出去，只能用縮碼
+                if sp.get("max_code_length") or sp.get("auto_select") is True:
+                    info.update(fullcode=False, fullcode_reason="這個方案%s，字碼還沒打完就會被送出去，只能照編碼規則匯入"
+                                % ("限制最多打 %s 碼" % sp["max_code_length"] if sp.get("max_code_length") else "會自動上屏"))
                 return info
             if rules:
                 info.update(short="沒開詞組編碼", reason=(
@@ -188,9 +193,13 @@ def _best(entries, exclude=()):
 
 # ---------- 查碼 ----------
 class Encoder:
-    def __init__(self, info, user_dir, shared_dir, prefer=None):
-        """prefer：{字: Counter(碼)}，使用者實際打的碼優先（從現有造詞紀錄統計）。"""
+    def __init__(self, info, user_dir, shared_dir, prefer=None, by_rule=True):
+        """prefer：{字: Counter(碼)}，使用者實際打的碼優先（從現有造詞紀錄統計）。
+        by_rule：方案有指定編碼規則時，True 照規則壓成縮碼，False 用每個字的完整碼接起來。"""
         self.info = info
+        self.by_rule = by_rule
+        if not by_rule and info["mode"] == "encoder" and not info.get("fullcode"):
+            raise RuntimeError(info.get("fullcode_reason") or "這個方案只能照編碼規則匯入")
         self.d = Dictionary(info["dictionary"], user_dir, shared_dir)
         enc = (self.d.header or {}).get("encoder") or {}
         self.rules = enc.get("rules") or []
@@ -222,7 +231,7 @@ class Encoder:
                 return " ".join(self.char_code(ch) for ch in word), None
             return self._segment(word), None
         # encoder：照造詞規則；字有 stem（例如 角 nb'g）就用 stem，跟 Rime 編詞典時一樣。
-        # encoder：照造詞規則；字有 stem（例如 角 nb'g）就用 stem，跟 Rime 編詞典時一樣。
+        # 不照規則（字碼）：每個字的完整碼直接接起來，跟連著打字時的輸入一樣，不加造詞規則的前綴。
         # 一個字有幾組碼時，跟 Rime 一樣每種組合都編（最多 MAX_COMBOS 種），回傳以換行分隔
         import itertools
         per = []
@@ -231,13 +240,13 @@ class Encoder:
                 or list(self.d.chars.get(ch, ()))
             if not ents:
                 return None, ch
-            per.append(list(dict.fromkeys((e[3] or e[0]) for e in ents)))
-        rule = self._rule(len(word))
-        if not rule:
+            per.append(list(dict.fromkeys((e[3] or e[0]) if self.by_rule else e[0] for e in ents)))
+        rule = self._rule(len(word)) if self.by_rule else None
+        if self.by_rule and not rule:
             return None, ""
         out = []
         for combo in itertools.islice(itertools.product(*per), MAX_COMBOS):
-            c = ENC_PREFIX + self._apply(rule["formula"], list(combo))
+            c = ENC_PREFIX + self._apply(rule["formula"], list(combo)) if self.by_rule else "".join(combo)
             if c not in out:
                 out.append(c)
         return "\n".join(out), None

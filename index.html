@@ -37,6 +37,12 @@
 <header><h1>Rime 詞庫工具</h1><span id="status">連線中…</span></header>
 <main>
 
+<section id="syncBad" style="display:none">
+  <h2 style="color:var(--bad)" id="syncBadTitle"></h2>
+  <div class="out bad" style="display:block" id="syncBadText"></div>
+  <div class="row"><a id="syncBadIssue" target="_blank" rel="noopener">這個問題的回報（EasyIME/PIME#1068）</a></div>
+</section>
+
 <section>
   <h2>一、把詞庫匯入造詞紀錄</h2>
   <div class="hint">選好方案後，工具會用該方案的詞典查每個詞的碼，再匯入那個方案的造詞紀錄。匯入前會自動備份。匯入時有幾秒鐘打字不會出候選字，請先不要打字。</div>
@@ -50,6 +56,9 @@
   <div class="row" id="guessRow"><label></label>
     <label style="min-width:0;color:var(--ink)"><input type="checkbox" id="skipGuess"> 只匯入詞典裡有讀音的詞</label>
     <span class="hint">拼音、注音這類多音字方案，詞典沒收的詞讀音是推的，可能有錯</span></div>
+  <div class="row" id="ruleRow"><label></label>
+    <label style="min-width:0;color:var(--ink)"><input type="checkbox" id="byRule" checked> 照方案的編碼規則壓成縮碼</label>
+    <span class="hint" id="ruleHint"></span></div>
   <div class="row"><label></label>
     <label style="min-width:0;color:var(--ink)"><input type="checkbox" id="clearFirst"> 匯入前先清除原有的詞組</label>
     <span class="hint">整個重灌用：原本的詞組（含你自己打出來的）全部拿掉，只留單字的使用習慣，再匯入這份詞庫</span></div>
@@ -92,7 +101,7 @@
 
 </main>
 <script>
-let schemas = [], current = null;
+let schemas = [], current = null, syncBad = false;
 async function api(op, args) {
   let r;
   try { r = await fetch('/api/' + op, {method:'POST', headers:{'Content-Type':'application/json','X-Lexicon':'1'}, body:JSON.stringify(args||{})}); }
@@ -104,11 +113,19 @@ async function api(op, args) {
 }
 function show(id, text, cls) { const e = document.getElementById(id); e.style.display = 'block'; e.className = 'out ' + (cls||''); e.textContent = text; }
 function busy(on) { document.querySelectorAll('button').forEach(b => b.disabled = on); if (!on) lockButtons(); }
+// 路徑含中文時，停用所有要經過 Rime 同步的功能（預覽、開資料夾仍可用）
+function lockSync() {
+  if (!syncBad) return;
+  for (const b of document.querySelectorAll('button')) if (/^(importWords|exportDb|mergeFile|clearDb)\(/.test(b.getAttribute('onclick') || '') || b.textContent === '還原') b.disabled = true;
+}
+const RULE_HINT = '以倉頡五代的「我們」為例：勾選打縮碼 hioan，按鍵少但要會壓碼；不勾打每個字的完整碼 hqioan（我 hqi＋們 oan），照平常打字就好';
 const picked = id => schemas.find(x => x.id === document.getElementById(id).value) || {};
 // 選到不能匯入的方案時，停用用不到的按鈕
 function lockButtons() {
   document.querySelectorAll('button[data-need=words]').forEach(b => b.disabled = !picked('schema').ok);
+  document.getElementById('byRule').disabled = !picked('schema').fullcode;
   document.querySelectorAll('button[data-need=dict]').forEach(b => b.disabled = !!picked('schema2').no_user_dict);
+  lockSync();
 }
 function why(id, text) { const e = document.getElementById(id); e.textContent = text || ''; e.style.display = text ? 'block' : 'none'; }
 const fmt = n => Number(n).toLocaleString('zh-TW');
@@ -125,7 +142,15 @@ async function init() {
     const st = await api('status'); current = st.current;
     const s = document.getElementById('status');
     if (!st.running) { s.textContent = 'PIME 沒有在執行：查碼與預覽仍可用，匯入匯出前請先切到中州韻輸入法打一個字'; s.className = 'bad'; }
-    else s.textContent = 'librime ' + (st.rime_version || '?') + '　使用者資料夾 ' + st.user_dir;
+    if (st.sync_bad) {
+      const b = st.sync_bad; syncBad = true;
+      document.getElementById('syncBad').style.display = 'block';
+      document.getElementById('syncBadText').textContent = '資料夾的完整路徑：\n' + b.path + '\n\n原因：' + b.reason + '\n\n處理步驟：\n' + b.todo.map((t, i) => (i + 1) + '. ' + t).join('\n') + '\n\n處理好之前，匯入、匯出、清除、還原都先停用。';
+      document.getElementById('syncBadTitle').textContent = '請先處理：' + b.title;
+      const a = document.getElementById('syncBadIssue');
+      if (b.issue) a.href = b.issue; else a.style.display = 'none';
+    }
+    if (st.running) s.textContent = 'librime ' + (st.rime_version || '?') + '　使用者資料夾 ' + st.user_dir;
   } catch (e) { document.getElementById('status').textContent = e.message; }
   schemas = await api('schemas');
   const s1 = document.getElementById('schema'), s2 = document.getElementById('schema2');
@@ -150,12 +175,17 @@ function schemaChanged() {
   why('schema2Bad', s2.no_user_dict ? s2.reason + '\n（原有的造詞紀錄仍可匯出）' : '');
   lockButtons();
   document.getElementById('guessRow').style.display = s.mode === 'syllable' ? 'flex' : 'none';
+  // 方案有指定編碼規則才出現；只能用縮碼的方案鎖在勾選
+  document.getElementById('ruleRow').style.display = s.has_rules ? 'flex' : 'none';
+  if (s.has_rules && !s.fullcode) document.getElementById('byRule').checked = true;
+  document.getElementById('ruleHint').textContent = s.has_rules && !s.fullcode ? s.fullcode_reason : RULE_HINT;
 }
 function buildArgs() {
   const path = document.getElementById('wordpath').value.trim() || document.getElementById('wordlist').value;
   if (!path) throw new Error('請選詞庫或貼上詞表路徑');
   return { schema: document.getElementById('schema').value, wordlist: path,
            cap: +document.getElementById('cap').value || 0, skip_guess: document.getElementById('skipGuess').checked,
+           by_rule: document.getElementById('byRule').checked,
            clear: document.getElementById('clearFirst').checked };
 }
 function report(r, title) {
@@ -229,6 +259,7 @@ async function loadBackups() {
     tb.appendChild(tr);
   }
   if (!rows.length) tb.innerHTML = '<tr><td colspan="5" class="muted">還沒有備份</td></tr>';
+  lockSync();
 }
 async function restore(r) {
   const userdb = r.userdb;
