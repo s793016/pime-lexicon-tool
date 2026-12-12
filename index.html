@@ -85,7 +85,7 @@
 
 <section>
   <h2>四、輸入法選單</h2>
-  <div class="hint">在 PIME 的 Rime 選單加一個「詞庫工具」，以後從選單就能開這個工具。會改使用者資料夾的 <code>PIME.custom.yaml</code>（改之前先備份）；加好後要在選單按一次「重新部署」，或重開 PIME 才會出現。</div>
+  <div class="hint">在輸入法選單（點螢幕右下角系統匣（時鐘旁）的【中】字出現的選單）加一個「詞庫工具」，以後從那裡就能開這個工具。會改使用者資料夾的 <code>PIME.custom.yaml</code>（改之前先備份）；加好後要在選單按一次「重新部署」，或重開 PIME 才會出現。</div>
   <div class="row"><span id="menuState" class="muted">檢查中…</span><button id="menuAdd" onclick="menuSet(true)">加到選單</button><button id="menuDel" onclick="menuSet(false)">從選單移除</button></div>
   <div id="out4" class="out"></div>
 </section>
@@ -250,7 +250,7 @@ async function menuSet(on) {
   if (!on && !confirm('要從輸入法選單移除「詞庫工具」嗎？')) return;
   busy(true);
   try { const r = await api(on ? 'menu_install' : 'menu_remove');
-        show('out4', on ? '已加入。請在輸入法選單按「重新部署」，或重開 PIME。' + (r.backup ? '\n原本的設定備份：' + r.backup : '')
+        show('out4', on ? '已加入。請點螢幕右下角的【中】字，在選單按「重新部署」，或重開 PIME。' + (r.backup ? '\n原本的設定備份：' + r.backup : '')
                         : (r.removed ? '已移除，重新部署後選單就不會出現。' + '\n原本的設定備份：' + r.backup : '選單裡本來就沒有。'), 'ok');
         loadMenu(); }
   catch (e) { show('out4', e.message, 'bad'); } finally { busy(false); }
