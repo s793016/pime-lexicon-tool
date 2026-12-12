@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>Rime 詞庫工具</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --line:#dde1e6; --ink:#1d2329; --sub:#5c6670; --accent:#2f6fb2; --ok:#2e7d4f; --bad:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.6 "Microsoft JhengHei UI","Microsoft JhengHei",sans-serif; }
+  header { padding:18px 28px; background:var(--card); border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:20px; }
+  #status { color:var(--sub); font-size:13px; }
+  #status.bad { color:var(--bad); }
+  main { max-width:980px; margin:20px auto; padding:0 20px; display:grid; gap:18px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:18px 20px; }
+  h2 { margin:0 0 12px; font-size:16px; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:8px 0; }
+  label { color:var(--sub); font-size:13px; min-width:64px; }
+  select, input[type=text], input[type=number] { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:5px; background:#fff; }
+  select { min-width:280px; }
+  input[type=text] { flex:1; min-width:260px; }
+  button { font:inherit; padding:7px 16px; border-radius:5px; border:1px solid var(--accent); background:#fff; color:var(--accent); cursor:pointer; }
+  button.primary { background:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:default; }
+  .hint { color:var(--sub); font-size:13px; }
+  .out { margin-top:12px; padding:12px 14px; border-radius:6px; background:#f2f4f7; font-size:14px; white-space:pre-wrap; display:none; }
+  .out.ok { background:#eaf5ee; } .out.bad { background:#fbeceb; color:var(--bad); }
+  table { border-collapse:collapse; width:100%; font-size:13px; margin-top:8px; }
+  th, td { text-align:left; padding:4px 8px; border-bottom:1px solid var(--line); }
+  th { color:var(--sub); font-weight:normal; }
+  td.code { font-family:Consolas,monospace; }
+  .muted { color:var(--sub); }
+</style>
+</head>
+<body>
+<header><h1>Rime 詞庫工具</h1><span id="status">連線中…</span></header>
+<main>
+
+<section>
+  <h2>一、把詞庫匯入造詞紀錄</h2>
+  <div class="hint">選好方案後，工具會用該方案的詞典查每個詞的碼，再匯入那個方案的造詞紀錄。匯入前會自動備份。匯入時有幾秒鐘打字不會出候選字，請先不要打字。</div>
+  <div class="row"><label>方案</label><select id="schema"></select><span id="schemaDesc" class="hint"></span></div>
+  <div id="schemaBad" class="out bad"></div>
+  <div class="row"><label>詞庫</label><select id="wordlist"></select>
+    <button onclick="openFolder('words')">開啟詞庫資料夾</button></div>
+  <div class="row"><label></label><input type="text" id="wordpath" placeholder="或貼上其他詞表檔路徑（每行：詞[Tab]分數）"></div>
+  <div class="row"><label>次數上限</label><input type="number" id="cap" value="10" min="1" max="1000" style="width:90px">
+    <span class="hint">分數超過這個值就壓到這個值，免得蓋過你自己打出來的詞</span></div>
+  <div class="row" id="guessRow"><label></label>
+    <label style="min-width:0;color:var(--ink)"><input type="checkbox" id="skipGuess"> 只匯入詞典裡有讀音的詞</label>
+    <span class="hint">拼音、注音這類多音字方案，詞典沒收的詞讀音是推的，可能有錯</span></div>
+  <div class="row"><label></label>
+    <label style="min-width:0;color:var(--ink)"><input type="checkbox" id="clearFirst"> 匯入前先清除原有的詞組</label>
+    <span class="hint">整個重灌用：原本的詞組（含你自己打出來的）全部拿掉，只留單字的使用習慣，再匯入這份詞庫</span></div>
+  <div class="row"><label></label>
+    <button data-need="words" onclick="preview()">預覽</button>
+    <button class="primary" data-need="words" onclick="importWords()">匯入</button></div>
+  <div id="out1" class="out"></div>
+</section>
+
+<section>
+  <h2>二、造詞紀錄匯出／匯入／還原</h2>
+  <div class="row"><label>方案</label><select id="schema2"></select></div>
+  <div id="schema2Bad" class="out bad"></div>
+  <div class="row"><label></label>
+    <button onclick="exportDb()">匯出成文字檔</button>
+    <span class="hint">存到資料夾的 exports</span></div>
+  <div class="row"><label>合併匯入</label><input type="text" id="mergePath" placeholder="Rime 造詞紀錄匯出檔的路徑（詞[Tab]碼[Tab]次數）">
+    <button data-need="dict" onclick="mergeFile()">匯入（合併）</button></div>
+  <div class="row"><label>清除</label>
+    <button onclick="clearDb()">清除詞組</button>
+    <label style="min-width:0;color:var(--ink)"><input type="checkbox" id="clearChars"> 連單字一起清（完全重置）</label>
+    <span class="hint">清除前會自動備份，清錯了可以在下面的備份表還原</span></div>
+  <div id="out2" class="out"></div>
+</section>
+
+<section>
+  <h2>三、備份與匯出檔</h2>
+  <div class="hint">每次匯入、還原前都會先自動備份。按「還原」會把造詞紀錄的內容換回那時候的詞（還原前一樣會再備份一次）。詞會一模一樣，但後來變高的次數不會降回去。</div>
+  <div class="row"><button onclick="loadBackups()">重新整理</button><button onclick="openFolder('data')">開啟資料夾</button></div>
+  <table><thead><tr><th>類型</th><th>檔名</th><th>時間</th><th>大小</th><th></th></tr></thead><tbody id="bk"></tbody></table>
+  <div id="out3" class="out"></div>
+</section>
+
+<section>
+  <h2>四、輸入法選單</h2>
+  <div class="hint">在 PIME 的 Rime 選單加一個「詞庫工具」，以後從選單就能開這個工具。會改使用者資料夾的 <code>PIME.custom.yaml</code>（改之前先備份）；加好後要在選單按一次「重新部署」，或重開 PIME 才會出現。</div>
+  <div class="row"><span id="menuState" class="muted">檢查中…</span><button id="menuAdd" onclick="menuSet(true)">加到選單</button><button id="menuDel" onclick="menuSet(false)">從選單移除</button></div>
+  <div id="out4" class="out"></div>
+</section>
+
+</main>
+<script>
+let schemas = [], current = null;
+async function api(op, args) {
+  let r;
+  try { r = await fetch('/api/' + op, {method:'POST', headers:{'Content-Type':'application/json','X-Lexicon':'1'}, body:JSON.stringify(args||{})}); }
+  catch (e) { gone(); throw new Error('詞庫工具已經結束，請重新開啟'); }
+  const j = await r.json();
+  if (r.status === 403) gone();
+  if (!j.ok) throw new Error(j.error || '失敗');
+  return j.result;
+}
+function show(id, text, cls) { const e = document.getElementById(id); e.style.display = 'block'; e.className = 'out ' + (cls||''); e.textContent = text; }
+function busy(on) { document.querySelectorAll('button').forEach(b => b.disabled = on); if (!on) lockButtons(); }
+const picked = id => schemas.find(x => x.id === document.getElementById(id).value) || {};
+// 選到不能匯入的方案時，停用用不到的按鈕
+function lockButtons() {
+  document.querySelectorAll('button[data-need=words]').forEach(b => b.disabled = !picked('schema').ok);
+  document.querySelectorAll('button[data-need=dict]').forEach(b => b.disabled = !!picked('schema2').no_user_dict);
+}
+function why(id, text) { const e = document.getElementById(id); e.textContent = text || ''; e.style.display = text ? 'block' : 'none'; }
+const fmt = n => Number(n).toLocaleString('zh-TW');
+
+function gone() {
+  const s = document.getElementById('status');
+  s.textContent = '詞庫工具已經結束（閒置太久或已重新開啟），請從輸入法選單的「詞庫工具」或「啟動詞庫工具.cmd」重新開啟。';
+  s.className = 'bad'; busy(true);
+}
+setInterval(() => api('keep_alive').catch(() => {}), 20000);
+
+async function init() {
+  try {
+    const st = await api('status'); current = st.current;
+    const s = document.getElementById('status');
+    if (!st.running) { s.textContent = 'PIME 沒有在執行：查碼與預覽仍可用，匯入匯出前請先切到中州韻輸入法打一個字'; s.className = 'bad'; }
+    else s.textContent = 'librime ' + (st.rime_version || '?') + '　使用者資料夾 ' + st.user_dir;
+  } catch (e) { document.getElementById('status').textContent = e.message; }
+  schemas = await api('schemas');
+  const s1 = document.getElementById('schema'), s2 = document.getElementById('schema2');
+  s1.innerHTML = s2.innerHTML = '';
+  for (const s of schemas) {
+    s1.add(new Option(s.name + (s.ok ? '' : '（不能匯入：' + s.short + '）'), s.id));
+    s2.add(new Option(s.name, s.id));
+  }
+  const first = schemas.find(s => s.id === current) || schemas.find(s => s.ok); if (first) s1.value = first.id;
+  if (current && schemas.find(s => s.id === current)) s2.value = current;
+  s1.onchange = s2.onchange = schemaChanged; schemaChanged();
+  const wl = await api('wordlists'), w = document.getElementById('wordlist');
+  w.innerHTML = '';
+  for (const x of wl) w.add(new Option(x.name + '（' + fmt(x.count) + ' 詞）', x.path));
+  w.add(new Option('（用下面貼的路徑）', ''));
+  loadBackups();
+}
+function schemaChanged() {
+  const s = picked('schema'), s2 = picked('schema2');
+  document.getElementById('schemaDesc').textContent = s.ok ? s.desc + '，寫入 ' + s.userdb + '.userdb' + (s.warning ? '。' + s.warning : '') : '';
+  why('schemaBad', s.ok ? '' : s.reason);
+  why('schema2Bad', s2.no_user_dict ? s2.reason + '\n（原有的造詞紀錄仍可匯出）' : '');
+  lockButtons();
+  document.getElementById('guessRow').style.display = s.mode === 'syllable' ? 'flex' : 'none';
+}
+function buildArgs() {
+  const path = document.getElementById('wordpath').value.trim() || document.getElementById('wordlist').value;
+  if (!path) throw new Error('請選詞庫或貼上詞表路徑');
+  return { schema: document.getElementById('schema').value, wordlist: path,
+           cap: +document.getElementById('cap').value || 0, skip_guess: document.getElementById('skipGuess').checked,
+           clear: document.getElementById('clearFirst').checked };
+}
+function report(r, title) {
+  let t = title + '\n';
+  t += '詞庫 ' + fmt(r.total) + ' 詞，查得到碼 ' + fmt(r.ok) + ' 詞';
+  if (r.missing_words) t += '，有字查不到碼 ' + fmt(r.missing_words) + ' 詞（' + r.missing_chars.slice(0,10).map(x => x[0]).join('') + '…）';
+  if (r.no_rule) t += '，太長沒有造詞規則 ' + fmt(r.no_rule) + ' 詞';
+  if (r.guessed) t += '\n其中有多音字／多碼字、碼是推的 ' + fmt(r.guessed) + ' 詞（詞典沒收這些詞）';
+  if (r.skipped_guess) t += '\n略過讀音不確定的 ' + fmt(r.skipped_guess) + ' 詞';
+  if (r.imported !== undefined) {
+    t += '\n\n';
+    if (r.cleared !== undefined) t += '先清掉原有詞組 ' + fmt(r.cleared) + ' 筆（留下單字 ' + fmt(r.kept) + ' 筆），';
+    t += '已匯入 ' + fmt(r.imported) + ' 筆，造詞紀錄現在共 ' + fmt(r.after) + ' 筆。\n';
+    t += r.backup ? '匯入前的備份：' + r.backup.path + '（' + fmt(r.backup.entries) + ' 筆）' : '（這個方案原本沒有造詞紀錄，不用備份）';
+  }
+  if (!r.ok) t += '\n\n這個方案的詞典幾乎查不到這份詞庫的字，不建議匯入。';
+  t += '\n\n範例：\n' + r.sample.map(x => x[0] + '　' + x[1] + '　' + x[2]).join('\n');
+  return t;
+}
+async function preview() {
+  busy(true); show('out1', '查碼中…');
+  try { show('out1', report(await api('preview', buildArgs()), '預覽（還沒匯入）')); }
+  catch (e) { show('out1', e.message, 'bad'); } finally { busy(false); }
+}
+async function importWords() {
+  let a; try { a = buildArgs(); } catch (e) { return show('out1', e.message, 'bad'); }
+  const s = schemas.find(x => x.id === a.schema);
+  const msg = a.clear
+    ? '要先清除「' + s.name + '」造詞紀錄（' + s.userdb + '）裡原有的詞組，再匯入詞庫嗎？\n你自己打出來的詞組也會一起清掉（單字的使用習慣會留著）。\n動手前會先自動備份，可以從備份還原。'
+    : '要把詞庫匯入「' + s.name + '」的造詞紀錄（' + s.userdb + '）嗎？\n匯入前會先自動備份；已經有的詞，次數會取比較高的那個。\n過程中有幾秒鐘打字不會出候選字。';
+  if (!confirm(msg)) return;
+  busy(true); show('out1', '備份、查碼、匯入中…');
+  try { show('out1', report(await api('import_words', a), '匯入完成'), 'ok'); loadBackups(); }
+  catch (e) { show('out1', e.message, 'bad'); } finally { busy(false); }
+}
+async function exportDb() {
+  busy(true);
+  try { const r = await api('export', {schema: document.getElementById('schema2').value});
+        show('out2', '已匯出 ' + fmt(r.entries) + ' 筆：\n' + r.path, 'ok'); loadBackups(); }
+  catch (e) { show('out2', e.message, 'bad'); } finally { busy(false); }
+}
+async function mergeFile() {
+  const p = document.getElementById('mergePath').value.trim(), sid = document.getElementById('schema2').value;
+  if (!p) return show('out2', '請貼上檔案路徑', 'bad');
+  if (!confirm('要把這個檔合併進「' + sid + '」的造詞紀錄嗎？會先自動備份。')) return;
+  busy(true);
+  try { const r = await api('import_file', {schema: sid, path: p});
+        show('out2', '已合併匯入 ' + fmt(r.imported) + ' 筆。' + (r.backup ? '\n匯入前的備份：' + r.backup.path : ''), 'ok'); loadBackups(); }
+  catch (e) { show('out2', e.message, 'bad'); } finally { busy(false); }
+}
+async function clearDb() {
+  const sid = document.getElementById('schema2').value, all = document.getElementById('clearChars').checked;
+  const s = schemas.find(x => x.id === sid) || {name: sid, userdb: sid};
+  if (!confirm('要清除「' + s.name + '」造詞紀錄（' + (s.userdb || sid) + '）裡' + (all ? '的全部內容（詞組和單字的使用習慣）' : '的所有詞組（單字的使用習慣會留著）') +
+               '嗎？\n你自己打出來的詞組也會一起清掉。清除前會先自動備份，可以從備份還原。')) return;
+  busy(true);
+  try { const r = await api('clear', {schema: sid, clear_chars: all});
+        show('out2', r.backup ? '已清掉 ' + fmt(r.removed) + ' 筆' + (all ? '' : '，留下單字 ' + fmt(r.kept) + ' 筆') + '。\n清除前的備份：' + r.backup.path
+                              : '這個方案還沒有造詞紀錄，沒有東西要清。', 'ok'); loadBackups(); }
+  catch (e) { show('out2', e.message, 'bad'); } finally { busy(false); }
+}
+async function loadBackups() {
+  const rows = await api('backups'), tb = document.getElementById('bk');
+  tb.innerHTML = '';
+  for (const r of rows) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td></td><td></td><td></td><td></td><td><button>還原</button></td>';
+    tr.cells[0].textContent = r.kind; tr.cells[1].textContent = r.name; tr.cells[2].textContent = r.time;
+    tr.cells[3].textContent = Math.round(r.size / 1024) + ' KB';
+    tr.querySelector('button').onclick = () => restore(r);
+    tb.appendChild(tr);
+  }
+  if (!rows.length) tb.innerHTML = '<tr><td colspan="5" class="muted">還沒有備份</td></tr>';
+}
+async function restore(r) {
+  const userdb = r.userdb;
+  const s = schemas.find(x => x.userdb === userdb) || schemas.find(x => x.id === userdb);
+  if (!s) return show('out3', '找不到這個備份對應的方案（' + userdb + '）', 'bad');
+  if (!confirm('要把「' + s.name + '」的造詞紀錄換回「' + r.name + '」嗎？\n還原前會先再備份一次。')) return;
+  busy(true);
+  try { const x = await api('restore', {schema: s.id, path: r.path});
+        show('out3', '已還原，造詞紀錄現在 ' + fmt(x.entries) + ' 筆。' + (x.backup ? '\n還原前的備份：' + x.backup.path : ''), 'ok'); loadBackups(); }
+  catch (e) { show('out3', e.message, 'bad'); } finally { busy(false); }
+}
+async function loadMenu() {
+  try { const m = await api('menu_status');
+        document.getElementById('menuState').textContent = m.installed ? '已經加在選單裡' : '還沒加到選單';
+        document.getElementById('menuAdd').textContent = m.installed ? '重新加入（工具搬家後用）' : '加到選單'; }
+  catch (e) { document.getElementById('menuState').textContent = e.message; }
+}
+async function menuSet(on) {
+  if (!on && !confirm('要從輸入法選單移除「詞庫工具」嗎？')) return;
+  busy(true);
+  try { const r = await api(on ? 'menu_install' : 'menu_remove');
+        show('out4', on ? '已加入。請在輸入法選單按「重新部署」，或重開 PIME。' + (r.backup ? '\n原本的設定備份：' + r.backup : '')
+                        : (r.removed ? '已移除，重新部署後選單就不會出現。' + '\n原本的設定備份：' + r.backup : '選單裡本來就沒有。'), 'ok');
+        loadMenu(); }
+  catch (e) { show('out4', e.message, 'bad'); } finally { busy(false); }
+}
+async function openFolder(which) { try { await api('open_folder', {which}); } catch (e) {} }
+init(); loadMenu();
+</script>
+</body>
+</html>

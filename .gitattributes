@@ -1,0 +1,3 @@
+# 保留原始位元組（.cmd／.ps1 的換行與編碼不能被 git 改掉）
+* -text
+*.py diff=python

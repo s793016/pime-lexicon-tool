@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.log
+*.zip
+
+# 其他詞表預設不進版控，要收再明確加進來
+words/*
+!words/範例詞表.txt
+
+# 使用者資料
+authkey*
+*.userdb/
+*.userdb.txt
+backups/
+exports/
+work/
